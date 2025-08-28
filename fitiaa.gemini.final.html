@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>NutrInfo — Bienvenida + Login (Google/Email) + Onboarding + App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/@zxing/library@latest"></script>
+  <script src="https://unpkg.com/html5-qrcode/minified/html5-qrcode.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root{--bg:#0b0f13;--card:#11161b;--muted:#94a3b8;--txt:#e5e7eb;--accent:#facc15;--emerald:#10b981}
+    html,body{background:var(--bg);color:var(--txt)}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:1rem;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+    .pill{background:#0f1520;border:1px solid #1f2937;padding:.35rem .6rem;border-radius:999px;font-size:.75rem;color:var(--txt)}
+    .badge{display:inline-block;padding:.15rem .45rem;border-radius:.5rem;border:1px solid #1f2937;background:#0f1520;font-size:.7rem;color:var(--muted)}
+    input,select,button{color:var(--txt)}
+    input,select{background:#0f1520;border:1px solid #1f2937;border-radius:.75rem;padding:.55rem .7rem}
+    .ok{border:1px solid #064e3b;background:#062e26;color:#a7f3d0}
+    .warn{border:1px solid #854d0e;background:#2a1a05;color:#fcd34d}
+    .progress{height:8px;background:#0f1520;border-radius:999px;overflow:hidden}
+    .progress>span{display:block;height:100%;background:var(--emerald)}
+    .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#0f1520;border-top:1px solid #1f2937;padding:.3rem env(safe-area-inset-left) calc(.3rem + env(safe-area-inset-bottom)) env(safe-area-inset-right)}
+    .tabbtn{flex:1;display:flex;flex-direction:column;align-items:center;gap:.15rem;padding:.35rem 0;color:#9ca3af}
+    .tabbtn.active{color:#facc15}
+    .sheet{position:fixed;z-index:50;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(2px);display:none}
+    .sheet.open{display:block}
+    .sheet-panel{position:absolute;left:0;right:0;bottom:0;background:#0c1116;border-top-left-radius:1rem;border-top-right-radius:1rem;border:1px solid #1f2937;min-height:70vh;box-shadow:0 -20px 60px rgba(0,0,0,.45)}
+    .grab{width:60px;height:5px;border-radius:999px;background:#273244;margin:8px auto}
+    .scan-stage{position:relative;height:58vh;background:#000;border-radius:1rem;margin:0 1rem;overflow:hidden}
+    .scan-frame{position:absolute;left:50%;top:50%;width:74%;height:44%;transform:translate(-50%,-50%);border-radius:1rem;border:3px solid rgba(255,255,255,.85)}
+    .mask::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(1px)}
+    .mask::after{content:"";position:absolute;left:50%;top:50%;width:74%;height:44%;transform:translate(-50%,-50%);border-radius:1rem;box-shadow:0 0 0 9999px rgba(0,0,0,.55);pointer-events:none}
+    video{width:100%;height:100%;object-fit:cover}
+    .toggle{display:inline-flex;background:#0f1520;border:1px solid #1f2937;border-radius:1.2rem;overflow:hidden}
+    .toggle button{padding:.4rem .8rem;font-size:.9rem;color:#94a3af}
+    .toggle button.active{background:#1f2937;color:#f3f4f6}
+    .flash{display:inline-flex;align-items:center;gap:.35rem;border:1px solid #1f2937;background:#0f1520;border-radius:.8rem;padding:.35rem .6rem}
+    .muted{color:var(--muted)}
+    .inset{padding-bottom:calc(4.5rem + env(safe-area-inset-bottom))}
+    .btn-primary{background:#facc15;color:#111827;border-radius:0.75rem;padding:.85rem 1.25rem;font-weight:700}
+    .btn-outline{background:#1f2937;border:1px solid #374151;border-radius:.75rem;padding:.7rem 1rem}
+  </style>
+</head>
+<body class="min-h-screen inset">
+<header class="sticky top-0 z-10 bg-[#0c1116]/90 backdrop-blur border-b border-[#1f2937]">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+    <h1 class="text-xl md:text-2xl font-bold text-yellow-400">NutrInfo <span class="text-xs text-gray-400"></span></h1>
+    <div class="flex items-center gap-2 text-sm">
+      <!-- Estos elementos se controlarán con JavaScript -->
+      <span id="iaStatus" class="pill hidden">IA: cargando…</span>
+      <span id="userBadges" class="hidden pill"></span>
+      <img id="avatarMini" alt="avatar" class="hidden w-7 h-7 rounded-full border border-[#1f2937]" />
+      <button id="btnLogout" class="pill hover:bg-[#18202b] hidden">Cerrar sesión</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+  <div id="err" class="hidden border border-red-800 bg-red-900/40 text-red-300 rounded-xl p-3 text-sm"></div>
+  <div id="diag" class="warn rounded-xl p-3 text-sm hidden"></div>
+
+  <!-- Bienvenida -->
+  <section id="welcome" class="card">
+    <div class="grid md:grid-cols-2 gap-6 items-center">
+      <div>
+        <div class="text-3xl md:text-5xl font-extrabold leading-tight">Come Mejor,<br/>Obtén Resultados</div>
+        <p class="text-sm text-gray-400 mt-3">Configura tu objetivo y usa el escáner con IA para registrar alimentos en segundos.</p>
+        <div class="mt-6 flex flex-col sm:flex-row gap-3">
+          <button id="btnComenzar" class="btn-primary">Crear cuenta</button>
+          <button id="btnLoginAtajo" class="btn-outline">¿Ya tienes cuenta? Iniciar sesión</button>
+        </div>
+
+        <!-- Preview de foto y nombre cuando Google devuelve credenciales -->
+        <div id="previewBox" class="hidden mt-4 flex items-center gap-3">
+          <img id="welcomePhoto" class="w-12 h-12 rounded-full border border-[#1f2937]" alt="Foto de perfil"/>
+          <div>
+            <div id="welcomeName" class="font-semibold"></div>
+            <div id="welcomeEmail" class="text-sm text-gray-400"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Imagen de portada -->
+      <div class="rounded-2xl overflow-hidden border border-[#1f2937]">
+        <img alt="salad" src="https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?q=80&w=1200&auto=format&fit=crop" class="w-full h-full object-cover"/>
+      </div>
+    </div>
+  </section>
+
+  <!-- Elección de proveedor (registro) -->
+  <section id="join" class="card hidden">
+    <h2 class="text-2xl font-semibold mb-1">Únete ahora e inicia tu cambio</h2>
+    <p class="text-sm muted mb-4">Elige cómo crear tu cuenta</p>
+    <div class="space-y-3 max-w-md">
+      <div id="googleBtn" class="w-full"></div>
+      <button id="btnRegEmail" class="w-full btn-outline">Continuar con Email</button>
+    </div>
+    <p class="text-xs text-gray-400 mt-3">Al continuar, aceptas los Términos y la Política de Privacidad.</p>
+    <div class="text-sm text-gray-400 mt-3">¿Ya tienes una cuenta? <button id="goLoginFromJoin" class="underline">Inicia sesión</button></div>
+  </section>
+
+  <!-- Registro por email -->
+  <section id="registerEmail" class="card hidden max-w-md">
+    <h3 class="text-xl font-semibold">Crear cuenta con Email</h3>
+    <form id="frmRegEmail" class="mt-3 space-y-3" novalidate>
+      <label class="text-sm">Email
+        <input id="regEmail" type="email" required class="mt-1 w-full" placeholder="tucorreo@dominio.com" />
+      </label>
+      <label class="text-sm">Contraseña
+        <input id="regPass" type="password" minlength="6" required class="mt-1 w-full" placeholder="Mínimo 6 caracteres" />
+      </label>
+      <label class="text-sm">Confirmar contraseña
+        <input id="regPass2" type="password" minlength="6" required class="mt-1 w-full" />
+      </label>
+      <button class="btn-primary w-full" type="submit">Crear cuenta y continuar</button>
+      <div class="text-sm text-gray-400">¿Ya tienes una cuenta? <button type="button" id="linkToLogin1" class="underline">Inicia sesión</button></div>
+    </form>
+  </section>
+
+  <!-- Login por email -->
+  <section id="loginEmail" class="card hidden max-w-md">
+    <h3 class="text-xl font-semibold">Iniciar sesión</h3>
+    <div class="text-sm text-gray-400 mb-2">Puedes usar Google o tu email y contraseña.</div>
+    <div id="googleBtnLogin" class="mb-3"></div>
+    <div class="text-center text-sm text-gray-500 mb-2">o</div>
+    <form id="frmLoginEmail" class="space-y-3" novalidate>
+      <label class="text-sm">Email
+        <input id="logEmail" type="email" required class="mt-1 w-full" />
+      </label>
+      <label class="text-sm">Contraseña
+        <input id="logPass" type="password" required class="mt-1 w-full" />
+      </label>
+      <button class="btn-primary w-full" type="submit">Entrar</button>
+      <div class="text-sm text-gray-400">¿No tienes cuenta? <button type="button" id="linkToReg1" class="underline">Crear una</button></div>
+    </form>
+  </section>
+
+  <!-- Perfil (onboarding) -->
+  <section id="onboarding" class="card hidden">
+    <h2 class="text-lg font-semibold mb-2">Completa tu perfil</h2>
+    <p class="text-sm muted mb-4">Luego podrás abrir el <b>Escáner</b> desde la barra inferior.</p>
+    <form id="frmUser" class="grid grid-cols-1 md:grid-cols-3 gap-4" novalidate>
+      <label class="text-sm">Nombre
+        <input required id="uNombre" class="mt-1 w-full" placeholder="Ej. Joaquín"/>
+      </label>
+      <label class="text-sm">Edad (años)
+        <input required id="uEdad" type="number" min="10" max="90" class="mt-1 w-full"/>
+      </label>
+      <label class="text-sm">Sexo
+        <select required id="uSexo" class="mt-1 w-full">
+          <option value="">Selecciona…</option>
+          <option value="M">Masculino</option>
+          <option value="F">Femenino</option>
+        </select>
+      </label>
+      <label class="text-sm">Peso (kg)
+        <input required id="uPeso" type="number" step="0.1" class="mt-1 w-full"/>
+      </label>
+      <label class="text-sm">Talla (cm)
+        <input required id="uTalla" type="number" step="0.1" class="mt-1 w-full"/>
+      </label>
+      <label class="text-sm md:col-span-2">Actividad física
+        <select required id="uActividad" class="mt-1 w-full">
+          <option value="1.2">Sedentario (1.2)</option>
+          <option value="1.375">Ligero 1–3 d/sem (1.375)</option>
+          <option value="1.55">Moderado 3–5 d/sem (1.55)</option>
+          <option value="1.725">Intenso 6–7 d/sem (1.725)</option>
+          <option value="1.9">Atleta (1.9)</option>
+        </select>
+      </label>
+      <label class="text-sm">Objetivo
+        <select required id="uObjetivo" class="mt-1 w-full">
+          <option value="mantenimiento">Mantenimiento</option>
+          <option value="deficit">Definición (déficit)</option>
+          <option value="superavit">Volumen (superávit)</option>
+        </select>
+      </label>
+      <label class="text-sm">Ajuste (%)
+        <select required id="uPorc" class="mt-1 w-full">
+          <option>-25</option><option>-20</option><option>-15</option><option>-12</option><option>-10</option><option>-5</option>
+          <option selected>0</option>
+          <option>5</option><option>10</option><option>12</option><option>15</option><option>20</option>
+        </select>
+      </label>
+      <div class="flex items-center gap-2 mt-2 md:col-span-3">
+        <button type="submit" class="bg-yellow-500 text-black rounded-xl px-4 py-2">Guardar y entrar</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ======= APP ======= -->
+  <!-- Esta sección se controlará con JavaScript -->
+  <section id="app" class="hidden space-y-6">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="card"><div class="text-sm muted">TMB</div><div id="kTmb" class="text-2xl font-bold">—</div></div>
+      <div class="card"><div class="text-sm muted">TDEE</div><div id="kTdee" class="text-2xl font-bold">—</div></div>
+      <div class="card"><div class="text-sm muted">Consumidas hoy</div><div id="kHoy" class="text-2xl font-bold">0</div></div>
+    </div>
+
+    <div class="card">
+      <div class="flex items-center justify-between"><h3 class="font-semibold">Objetivos diarios detallados</h3><div class="text-xs muted" id="kObjNote"></div></div>
+      <div id="targetsGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-2 text-sm"></div>
+    </div>
+
+    <div class="card">
+      <h3 class="font-semibold mb-2">Buscar alimento (IA gratuita)</h3>
+      <div class="flex gap-2 items-center">
+        <input id="txtBuscar" class="flex-1" placeholder="Ej. oreo vainilla 133g"/>
+        <button id="btnBuscar" class="bg-[#1f2937] rounded-xl px-3 py-2">Buscar</button>
+        <button id="btnCamToggle" class="pill" title="Abrir escáner">📸 Cámara</button>
+      </div>
+      <div id="aiRes" class="text-sm muted mt-3"></div>
+      <div class="mt-4">
+        <div class="flex items-center justify-between">
+          <h4 class="font-semibold">Variantes del producto (IA)</h4>
+          <span id="varInfo" class="text-xs muted">Se poblará tras escanear o buscar.</span>
+        </div>
+        <div id="variantList" class="mt-3 grid grid-cols-1 gap-2"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="font-semibold mb-3">Registrar porción</h3>
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <label class="text-sm md:col-span-6">Nombre
+          <input id="fNombre" class="mt-1 w-full" placeholder="Se llenará con IA/escáner" readonly/>
+        </label>
+        <label class="text-sm md:col-span-2">Cantidad
+          <input id="fCantidad" type="number" step="0.1" value="1" class="mt-1 w-full"/>
+        </label>
+        <label class="text-sm md:col-span-2">Unidad
+          <select id="fUnidad" class="mt-1 w-full">
+            <option value="g" selected>g</option>
+            <option value="kg">kg</option>
+            <option value="ml">ml</option>
+            <option value="l">L</option>
+            <option value="oz">oz</option>
+            <option value="lb">lb</option>
+            <option value="unidad">unidad</option>
+          </select>
+        </label>
+        <label class="text-sm md:col-span-2">Medida casera
+          <select id="fMedida" class="mt-1 w-full">
+            <option value="">—</option>
+            <option value="taza">taza (~240 ml)</option>
+            <option value="cda">cda (15 ml)</option>
+            <option value="cdta">cdta (5 ml)</option>
+            <option value="rebanada_pan">rebanada pan (30 g)</option>
+            <option value="huevo">huevo (50 g)</option>
+          </select>
+        </label>
+        <label class="text-sm md:col-span-2">Densidad (g/ml)
+          <input id="densidad" type="number" step="0.01" value="1.0" class="mt-1 w-full"/>
+        </label>
+        <div class="md:col-span-12 grid grid-cols-1 md:grid-cols-4 gap-3 mt-1">
+          <label class="text-sm">kcal/100g <input id="nCal" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Proteína/100g (g) <input id="nPro" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Carbohidratos/100g (g) <input id="nCho" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Grasas/100g (g) <input id="nGr" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Azúcares/100g (g) <input id="nSugar" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Fibra/100g (g) <input id="nFiber" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Sodio/100g (mg) <input id="nSodium" class="mt-1 w-full" disabled/></label>
+          <label class="text-sm">Grasas saturadas/100g (g) <input id="nSat" class="mt-1 w-full" disabled/></label>
+        </div>
+        <div class="md:col-span-12 flex flex-col md:flex-row gap-3 mt-2">
+          <button id="btnLog" class="bg-emerald-500 text-black rounded-xl px-4 py-2">Agregar al registro</button>
+          <div id="impactBox" class="hidden border border-[#1f2937] rounded-xl p-3 text-sm flex-1"></div>
+        </div>
+      </div>
+      <div class="text-xs muted mt-2">Nota: los valores por 100g/100ml vienen de la IA/escáner y están <b>bloqueados</b>; solo edita la porción.</div>
+    </div>
+
+    <div class="card">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold">Registro de hoy <span id="hoyLabel" class="text-gray-400 text-sm"></span></h3>
+        <button id="btnBorrarDia" class="pill">Borrar registro de hoy</button>
+      </div>
+      <div class="overflow-x-auto mt-2">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-gray-400">
+              <th class="py-1">Alimento</th><th>Porción</th><th>kcal</th>
+              <th>Proteína</th><th>Carbohidratos</th><th>Grasas</th>
+              <th>Azúcares</th><th>Fibra</th><th>Sodio (mg)</th><th>Sat.</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="font-semibold">Plan semanal adaptativo (IA local)</h3>
+        <div class="text-xs muted">Se genera tras 7 días con datos suficientes</div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+        <div class="md:col-span-1">
+          <div id="obsBox" class="ok rounded-xl p-3 text-sm">
+            <div><b>Semana de observación</b></div>
+            <div>Días con registro: <span id="obsDias">0</span>/7</div>
+            <div class="progress mt-2"><span id="obsProg" style="width:0%"></span></div>
+            <div class="text-xs" id="obsMsg">Registra tus comidas esta semana para conocerte.</div>
+            <div class="mt-2 flex gap-2">
+              <button id="btnPlanNow" class="pill">Generar plan ahora</button>
+              <button id="btnResetWeek" class="pill">Reiniciar semana</button>
+            </div>
+          </div>
+        </div>
+        <div class="md:col-span-2">
+          <div id="planBox" class="rounded-xl border border-[#1f2937] p-3 hidden">
+            <div class="flex items-center justify-between">
+              <div class="font-medium">Plan sugerido (próxima semana)</div>
+              <button id="btnRegen" class="pill">Regenerar</button>
+            </div>
+            <div id="planSummary" class="text-sm mt-2 muted"></div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+              <div class="border border-[#1f2937] rounded-xl p-3"><div class="text-xs muted mb-1">Objetivo diario</div><div id="planTargets" class="text-sm"></div></div>
+              <div class="border border-[#1f2937] rounded-xl p-3"><div class="text-xs muted mb-1">Ajustes recomendados</div><ul id="planFixes" class="text-sm list-disc pl-5"></ul></div>
+              <div class="border border-[#1f2937] rounded-xl p-3"><div class="text-xs muted mb-1">Ideas rápidas</div><ul id="planIdeas" class="text-sm list-disc pl-5"></ul></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Bottom tab bar -->
+<!-- Esta sección se controlará con JavaScript -->
+<nav class="tabbar hidden">
+  <div class="max-w-6xl mx-auto flex gap-2">
+    <button class="tabbtn" id="tabPlan"><span>🏁</span><span class="text-xs">Plan</span></button>
+    <button class="tabbtn" id="tabBuscar"><span>🔍</span><span class="text-xs">Buscar</span></button>
+    <button class="tabbtn active" id="tabEscaner" title="Abrir escáner"><span>📸</span><span class="text-xs">Escáner</span></button>
+    <button class="tabbtn" id="tabProgreso"><span>📈</span><span class="text-xs">Progreso</span></button>
+  </div>
+</nav>
+
+<!-- Scanner sheet/full-screen -->
+<div id="sheet" class="sheet" aria-hidden="true">
+  <div class="sheet-panel">
+    <div class="grab"></div>
+    <div class="px-4 pb-2 flex items-center justify-between">
+      <div class="text-lg font-semibold">Escanea el código de barras</div>
+      <button id="btnCloseSheet" class="pill">Cerrar</button>
+    </div>
+    <div class="scan-stage mask">
+      <video id="camVideo" playsinline muted></video>
+      <div class="scan-frame"></div>
+      <div id="reader" class="rounded-xl overflow-hidden mt-2" style="display:none"></div>
+    </div>
+    <div class="px-4 mt-3 flex items-center justify-between">
+      <div class="toggle" id="modeToggle">
+        <button data-mode="barcode" class="active">Barras</button>
+        <button data-mode="qr">QR</button>
+      </div>
+      <div class="flash"><label class="text-xs">Linterna</label><input type="checkbox" id="torchToggle"></div>
+    </div>
+    <div class="px-4 mt-2 text-xs muted">Motor: <span id="engineLbl">—</span> · Usa <em>https</em> o <em>http://localhost</em> para acceso a cámara.</div>
+    <div id="qrInfo" class="px-4 mt-2 text-sm"></div>
+    <div class="px-4 mt-2 mb-4 flex items-center gap-2">
+      <select id="camSelect" class="flex-1"></select>
+      <button id="btnRefreshCams" class="pill">Actualizar</button>
+      <button id="btnStart" class="pill">Iniciar</button>
+      <button id="btnStop" class="pill">Detener</button>
+    </div>
+  </div>
+</div>
+
+<audio id="beep"></audio>
+
+<script>
+// ========= Helpers =========
+const $ = (s)=>document.querySelector(s);
+const todayKey = ()=> new Date().toISOString().slice(0,10);
+const toNum = (v)=> Number((v??0).toString().replace(',', '.')) || 0;
+
+// ========= Estado =========
+let user = null; // perfil activo
+let activeEmail = localStorage.getItem('ni_active_email') || null; // email activo
+let log = JSON.parse(localStorage.getItem('ni_log') || '{}');
+let savedPlan = JSON.parse(localStorage.getItem('ni_plan') || 'null');
+
+// ======== Users DB (local) ========
+// ni_users[email] = { pass?:hash|null, profile?:object|null, name?:string, picture?:string, createdAt }
+function loadUsers(){ try{return JSON.parse(localStorage.getItem('ni_users')||'{}')}catch{return{}} }
+function saveUsers(db){ localStorage.setItem('ni_users', JSON.stringify(db)); }
+async function sha256(text){ const enc=new TextEncoder().encode(text); const buf=await crypto.subtle.digest('SHA-256', enc); return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join(''); }
+async function registerWithEmail(email, pass){ const db=loadUsers(); if(db[email]) throw new Error('Ese email ya existe'); db[email]={ pass: await sha256(pass), createdAt: new Date().toISOString(), profile: null }; saveUsers(db); activeEmail=email; localStorage.setItem('ni_active_email', email); }
+async function loginWithEmail(email, pass){ const db=loadUsers(); const rec=db[email]; if(!rec) throw new Error('Cuenta no encontrada'); const ok = rec.pass ? (rec.pass === await sha256(pass)) : false; if(!ok) throw new Error('Contraseña incorrecta'); activeEmail=email; localStorage.setItem('ni_active_email', email); if(rec.profile){ enterAppWith(rec.profile, rec); } else { go('onboarding'); } }
+function persistProfileForActive(){ if(!activeEmail||!user) return; const db=loadUsers(); db[activeEmail]=db[activeEmail]||{}; db[activeEmail].profile=user; saveUsers(db); }
+
+// ========= Cálculos =========
+function bmr(u){ const w=toNum(u.peso), h=toNum(u.talla), e=toNum(u.edad); const base=(10*w)+(6.25*h)-(5*e)+(u.sexo==='M'?5:-161); return Math.round(base); }
+function tdee(u){ return Math.round(bmr(u) * toNum(u.actividad || 1.2)); }
+function objetivoBase(u){ const base=tdee(u); const p=toNum(u.porc||0)/100; let k=base, note='Mantenimiento'; if(u.obj==='deficit'){ k=Math.round(base*(1+p)); note=`Definición ${u.porc}%`; } else if(u.obj==='superavit'){ k=Math.round(base*(1+p)); note=`Volumen ${u.porc}%`; } return {k,note}; }
+function nutrientTargetsFromUser(u){ const base=objetivoBase(u), kcal=base.k; const peso=toNum(u.peso)||70; let pPerKg=1.4; if(u.obj==='deficit') pPerKg=1.8; else if(toNum(u.actividad)>=1.725) pPerKg=1.8; else if(toNum(u.actividad)>=1.55) pPerKg=1.6; const pro=Math.round(pPerKg*peso); let gr=Math.round(Math.min(Math.max(0.7*peso,0.6*peso),1.0*peso)); let cho=Math.max(0, Math.round((kcal - pro*4 - gr*9)/4)); const sugarMax=Math.round((kcal*((u.obj==='deficit')?0.07:0.10))/4); const fiberMin=Math.round((kcal/1000)*((u.obj==='deficit')?16:14)); const sodiumMax=2000; const satMax=Math.round((kcal*((u.obj==='deficit')?0.09:0.10))/9); return {kcal,pro,cho,gr,pPerKg,sugarMax,fiberMin,sodiumMax,satMax,note:base.note}; }
+
+function renderTargets(){ const t=nutrientTargetsFromUser(user); $('#kTmb').textContent=bmr(user); $('#kTdee').textContent=tdee(user); $('#kObjNote').textContent=t.note; $('#targetsGrid').innerHTML = [ ['kcal', t.kcal, 'kcal/d'], ['Proteína', t.pro, 'g/d'], ['Carbohidratos', t.cho, 'g/d'], ['Grasas', t.gr, 'g/d'], ['Azúcares (máx)', t.sugarMax, 'g/d'], ['Fibra (mín)', t.fiberMin, 'g/d'], ['Sodio (obj)', t.sodiumMax, 'mg/d'], ['Sat. (máx)', t.satMax, 'g/d'], ].map(([k,v,u])=>`<div class="border border-[#1f2937] rounded-xl p-3"><div class="text-xs text-gray-400">${k}</div><div class="text-lg font-semibold">${v} <span class="text-sm text-gray-500">${u}</span></div></div>`).join(''); }
+
+function dayTotals(key){ const items=(log[key]||[]); const sum=items.reduce((a,b)=>({kcal:a.kcal+b.kcal,pro:a.pro+b.pro,cho:a.cho+b.cho,gr:a.gr+b.gr,sugar:a.sugar+b.sugar,fiber:a.fiber+b.fiber,sodium:a.sodium+b.sodium,sat:a.sat+b.sat}),{kcal:0,pro:0,cho:0,gr:0,sugar:0,fiber:0,sodium:0,sat:0}); return sum; }
+function refreshKpis(){ const kc=dayTotals(todayKey()).kcal; $('#kHoy').textContent=Math.round(kc); $('#hoyLabel').textContent=`(${todayKey()})`; } // Eliminado el control de #btnLogout aquí, se hace en enterAppWith/exitApp
+function updateHeaderUser(rec){ if(!rec) return; const badge=$('#userBadges'); const mini=$('#avatarMini'); if(user){ badge.classList.remove('hidden'); badge.textContent=`${user.nombre} • ${user.obj} ${user.porc}%`; } if(rec.picture){ mini.src=rec.picture; mini.classList.remove('hidden'); } }
+function renderLog(dKey){ const items=(log[dKey]||[]); const tbody=$('#tbody'); tbody.innerHTML=''; items.forEach((it,idx)=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td class="py-1">${it.nombre}</td><td>${it.porcion}</td><td>${Math.round(it.kcal)}</td><td>${Math.round(it.pro*10)/10}</td><td>${Math.round(it.cho*10)/10}</td><td>${Math.round(it.gr*10)/10}</td><td>${Math.round(it.sugar*10)/10}</td><td>${Math.round(it.fiber*10)/10}</td><td>${Math.round(it.sodium)}</td><td>${Math.round(it.sat*10)/10}</td><td><button class="text-red-400" data-idx="${idx}">✕</button></td>`; tr.querySelector('button').onclick=()=>{ items.splice(idx,1); log[dKey]=items; localStorage.setItem('ni_log', JSON.stringify(log)); renderLog(dKey); refreshKpis(); updateImpactPreview(); }; tbody.appendChild(tr); }); }
+
+// ===== Unidades / porción =====
+const unitConv={ g:1, kg:1000, oz:28.3495, lb:453.592 };
+const medidasCaseras={ taza:{ml:240}, cda:{ml:15}, cdta:{ml:5}, rebanada_pan:{g:30}, huevo:{g:50} };
+function gramsFromUnit(cantidad,unidad){ if(unidad==='g') return cantidad; if(unidad==='kg') return cantidad*unitConv.kg; if(unidad==='oz') return cantidad*unitConv.oz; if(unidad==='lb') return cantidad*unitConv.lb; if(unidad==='ml'||unidad==='l'){ const dens=toNum($('#densidad')?.value)||1.0; const ml=(unidad==='ml')?cantidad:cantidad*1000; return ml*dens; } return cantidad*100; }
+function applyMedidaCasera(){ const m=$('#fMedida')?.value; if(!m) return; if(medidasCaseras[m].ml){ $('#fUnidad').value='ml'; $('#fCantidad').value=medidasCaseras[m].ml; } else if(medidasCaseras[m].g){ $('#fUnidad').value='g'; $('#fCantidad').value=medidasCaseras[m].g; } }
+
+// ===== OpenFoodFacts + variantes =====
+function extractOFF(p){ const nutr=p.nutriments||{}; const name=p.product_name || p.brands_tags?.[0] || p.brands || p.generic_name || p.code; const energyKcal=toNum(nutr['energy-kcal_100g'] ?? nutr['energy-kcal_value'] ?? (nutr['energy_100g']? nutr['energy_100g']/4.184 : 0)); const per100={ kcal:energyKcal, pro:toNum(nutr['proteins_100g']), cho:toNum(nutr['carbohydrates_100g']), gr:toNum(nutr['fat_100g']), sugar:toNum(nutr['sugars_100g']), fiber:toNum(nutr['fiber_100g']), sodium_mg:(nutr['sodium_100g']!=null? toNum(nutr['sodium_100g'])*1000 : (nutr['salt_100g']!=null? toNum(nutr['salt_100g'])*393 : 0)), sat:toNum(nutr['saturated-fat_100g']) }; const brand=(Array.isArray(p.brands_tags)&&p.brands_tags[0])? p.brands_tags[0] : (p.brands||'').split(',')[0]?.trim(); return { name, per100, brand, code:p.code }; }
+async function fetchByBarcode(code){ try{ const res=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json`); if(!res.ok) return null; const data=await res.json(); if(data && data.product){ return extractOFF(data.product);} return null; }catch{return null;} }
+
+// MODIFICACIÓN CLAVE: searchByText ahora usa Gemini como respaldo
+async function searchByText(q, limit = 20) {
+  // 1. Intentar buscar en Open Food Facts primero
+  try {
+    const url = new URL('https://world.openfoodfacts.org/cgi/search.pl');
+    url.searchParams.set('search_terms', q);
+    url.searchParams.set('search_simple', 1);
+    url.searchParams.set('action', 'process');
+    url.searchParams.set('json', 1);
+    url.searchParams.set('page_size', String(limit));
+    const res = await fetch(url.toString());
+
+    if (res.ok) {
+      const data = await res.json();
+      const prods = (data.products || []).map(extractOFF);
+      const filtered = prods.filter(p => p && p.per100 && p.per100.kcal);
+      const seen = new Set();
+      const unique = [];
+      for (const p of filtered) {
+        const key = (p.name || '').toLowerCase();
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          unique.push(p);
+        }
+      }
+      if (unique.length > 0) {
+        return unique.slice(0, limit);
+      }
+    }
+  } catch (e) {
+    console.warn("Error buscando en Open Food Facts, intentando con Gemini:", e);
+  }
+
+  // 2. Si Open Food Facts no devuelve resultados o falla, intenta con Gemini
+  setIaStatus('Buscando con IA (Gemini)...', false, true);
+  const geminiResult = await searchNutrientsWithGemini(q);
+  if (geminiResult) {
+    setIaStatus('IA lista ✅', true);
+    // Devuelve el resultado de Gemini como una lista para compatibilidad con renderVariants
+    return [geminiResult]; 
+  } else {
+    setIaStatus('IA: sin resultados.', false, true);
+    return [];
+  }
+}
+
+function coreName(str=''){ const s=(str||'').toLowerCase().replace(/\s+/g,' ').trim(); let base=s.split(/[-,(]/)[0].trim(); const stop=['vainilla','menta','fresa','frutilla','chocolate','choco','limón','limon','naranja','arándano','arandano','light','zero','sin azúcar','sin azucar','integral','clásico','clasico','original']; const toks=base.split(' ').filter(w=>w && !stop.includes(w)); return toks.slice(0,4).join(' '); }
+async function fetchVariants(brand,nameHint){ const q=[brand,nameHint].filter(Boolean).join(' '); const results=await searchByText(q,40); const root=coreName(nameHint); const scored=results.map(p=>{ let score=0; if(p.brand && brand && p.brand.toLowerCase().includes(brand.toLowerCase())) score+=2; if(root && (p.name||'').toLowerCase().includes(root)) score+=1; return {p,score}; }).sort((a,b)=>b.score-a.score); return scored.map(x=>x.p); }
+function renderVariants(list,detectedCode=null){ const cont=$('#variantList'); if(!list||list.length===0){ cont.innerHTML='<div class="text-sm text-gray-400">No se hallaron variantes relacionadas.</div>'; return;} cont.innerHTML=list.map(v=>`<div class="border border-[#1f2937] rounded-xl p-3"><div class="flex items-center justify-between gap-2"><div class="font-medium">${v.name||'(sin nombre)'}</div>${detectedCode && v.code===detectedCode ? '<span class="badge">Detectado</span>' : ''}</div><div class="text-xs text-gray-400 mt-1">kcal/100g ${v.per100.kcal||'—'} • Prot. ${v.per100.pro||'—'} • Carb. ${v.per100.cho||'—'} • Gras. ${v.per100.gr||'—'}</div><div class="flex items-center gap-2 mt-2"><span class="badge">${v.brand||'—'}</span>${v.code? `<span class="badge">EAN: ${v.code}</span>`:''}<button data-code="${v.code||''}" class="useVariant ml-auto bg-[#1f2937] text-white text-xs rounded-lg px-2 py-1">Usar</button></div></div>`).join(''); cont.querySelectorAll('.useVariant').forEach(btn=>{ btn.onclick=()=>{ const code=btn.getAttribute('data-code'); const chosen=list.find(x=>(x.code||'')===code)||null; if(chosen){ applyFood(chosen);} }; }); $('#varInfo').textContent=`Encontradas ${list.length} variantes relacionadas`; }
+function applyFood(data){ const f=(sel,v)=>{ const el=$(sel); if(el) el.value=v??''; }; f('#fNombre', data.name||''); f('#nCal', data.per100.kcal||''); f('#nPro', data.per100.pro||''); f('#nCho', data.per100.cho||''); f('#nGr', data.per100.gr||''); f('#nSugar', data.per100.sugar||''); f('#nFiber', data.per100.fiber||''); f('#nSodium', data.per100.sodium_mg||''); f('#nSat', data.per100.sat||''); updateImpactPreview(); }
+
+// ===== IA bootstrap (OFF reachability) =====
+function setIaStatus(text, good=false, warn=false){ const el=$('#iaStatus'); if(!el) return; el.textContent=text; el.classList.remove('ok','warn'); if(good) el.classList.add('ok'); if(warn) el.classList.add('warn'); }
+async function initIA(){ const url=new URL('https://world.openfoodfacts.org/cgi/search.pl'); url.searchParams.set('search_terms','agua'); url.searchParams.set('search_simple','1'); url.searchParams.set('action','process'); url.searchParams.set('json','1'); url.searchParams.set('page_size','1'); const res=await fetch(url.toString(),{method:'GET'}); if(!res.ok) throw new Error('OFF'); setIaStatus('IA lista ✅', true); }
+
+// NUEVA FUNCIÓN: Búsqueda de nutrientes con Gemini
+async function searchNutrientsWithGemini(foodName) {
+  const GEMINI_API_KEY = "AIzaSyA1VxI_OocxRuf9twOA8XkBQMGWob6zeDE"; // ¡TU CLAVE DE API DE GEMINI AQUÍ!
+  const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${GEMINI_API_KEY}`;
+
+  const prompt = `Proporciona los valores nutricionales por 100 gramos de ${foodName} en el siguiente formato JSON, sin texto adicional antes o después del JSON:
+  {
+    "name": "Nombre del alimento",
+    "kcal": "valor en kcal",
+    "protein": "valor en gramos",
+    "carbohydrates": "valor en gramos",
+    "fat": "valor en gramos",
+    "sugars": "valor en gramos",
+    "fiber": "valor en gramos",
+    "sodium_mg": "valor en miligramos",
+    "saturated_fat": "valor en gramos"
+  }
+  Si no puedes encontrar la información, devuelve un JSON con valores nulos o 0.`;
+
+  try {
+    const response = await fetch(GEMINI_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        contents: [{
+          parts: [{
+            text: prompt
+          }]
+        }]
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Error de API de Gemini: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    const geminiText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (geminiText) {
+      // Intentar parsear el JSON. Se busca el primer bloque JSON completo.
+      const jsonMatch = geminiText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const jsonString = jsonMatch[0];
+        const parsedData = JSON.parse(jsonString);
+
+        return {
+          name: parsedData.name || foodName,
+          per100: {
+            kcal: toNum(parsedData.kcal),
+            pro: toNum(parsedData.protein),
+            cho: toNum(parsedData.carbohydrates),
+            gr: toNum(parsedData.fat),
+            sugar: toNum(parsedData.sugars),
+            fiber: toNum(parsedData.fiber),
+            sodium_mg: toNum(parsedData.sodium_mg),
+            sat: toNum(parsedData.saturated_fat)
+          },
+          brand: 'Gemini AI', // Indicar la fuente
+          code: null // No hay código de barras de Gemini
+        };
+      }
+    }
+    return null; // No se pudo obtener o parsear la información
+  } catch (error) {
+    console.error("Error al buscar con Gemini:", error);
+    return null;
+  }
+}
+
+
+// ===== Escáner =====
+let engine=''; let mediaStream=null, rafId=null, barcodeDetector=null, zxingReader=null, html5Instance=null; let scanMode='barcode'; const camVideo=document.getElementById('camVideo'); if(camVideo) camVideo.muted=true;
+function openSheet(){ const s=$('#sheet'); s.classList.add('open'); s.setAttribute('aria-hidden','false'); }
+function closeSheet(){ const s=$('#sheet'); s.classList.remove('open'); s.setAttribute('aria-hidden','true'); stopScanner(); }
+async function listCameras(){ const sel=$('#camSelect'); sel.innerHTML='<option>Cargando…</option>'; const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'); sel.innerHTML=''; const last=localStorage.getItem('ni_camid')||''; let prefer=devices.find(d=>/back|rear|environment|trase|atrás|trasera/i.test(d.label||''))?.deviceId || last || (devices[0] && devices[0].deviceId) || ''; devices.forEach(d=>{ const opt=document.createElement('option'); opt.value=d.deviceId; opt.textContent=d.label||`Cámara ${sel.length+1}`; if(d.deviceId===prefer) opt.selected=true; sel.appendChild(opt);}); return prefer; }
+function selectedFormats(){ return scanMode==='qr' ? ['qr_code'] : ['qr_code','ean_13','ean_8','upc_e','code_128','code_39']; }
+async function startBarcodeDetector(deviceId){ engine='barcode-detector'; $('#engineLbl').textContent=engine; const constraints={ video: deviceId? {deviceId:{exact:deviceId}} : {facingMode:{ideal:'environment'}}, audio:false }; mediaStream=await navigator.mediaDevices.getUserMedia(constraints); camVideo.srcObject=mediaStream; await camVideo.play(); barcodeDetector=new BarcodeDetector({ formats:selectedFormats() }); let last='', t0=0; async function loop(){ if(!barcodeDetector) return; try{ const res=await barcodeDetector.detect(camVideo); if(res && res.length){ const val=res[0].rawValue||''; const now=Date.now(); if(val && (val!==last || now-t0>1200)){ last=val; t0=now; onDecoded(val); } } }catch{} rafId=requestAnimationFrame(loop);} loop(); }
+async function startZXing(deviceId){ engine='zxing'; $('#engineLbl').textContent=engine; zxingReader=new ZXing.BrowserMultiFormatReader(); await zxingReader.decodeFromVideoDevice(deviceId || null, 'camVideo', (result)=>{ if(result){ onDecoded(result.getText()); } }); }
+async function startHtml5(deviceId){ engine='html5-qrcode'; $('#engineLbl').textContent=engine; $('#reader').style.display='block'; camVideo.style.display='none'; html5Instance=new Html5Qrcode("reader"); const camId=deviceId || (await Html5Qrcode.getCameras().then(list=> (list[0] && list[0].id))).catch(()=>null); await html5Instance.start(camId || {facingMode:"environment"}, { fps:12, qrbox:{width:260,height:260}, rememberLastUsedCamera:true }, (decoded)=> onDecoded(decoded) ); }
+async function startScanner(){ $('#err').classList.add('hidden'); const deviceId=$('#camSelect').value || null; localStorage.setItem('ni_camid', deviceId || ''); try{ if('BarcodeDetector' in window){ await startBarcodeDetector(deviceId); } else if(window.ZXing){ await startZXing(deviceId); } else { await startHtml5(deviceId); } $('#qrInfo').textContent='Escáner iniciado.'; }catch(e){ const b=$('#err'); b.classList.remove('hidden'); b.textContent='No se pudo iniciar la cámara: '+(e.message||e); if(!window.isSecureContext){ const el=$('#diag'); el.innerHTML='⚠️ Sirve este archivo con https o localhost para usar la cámara.'; el.classList.remove('hidden'); } } }
+async function stopScanner(){ try{ if(engine==='barcode-detector'){ if(rafId) cancelAnimationFrame(rafId); rafId=null; if(mediaStream){ mediaStream.getTracks().forEach(t=>t.stop()); mediaStream=null; } barcodeDetector=null; } else if(engine==='zxing'){ if(zxingReader){ zxingReader.reset(); zxingReader=null; } if(camVideo) camVideo.srcObject=null; } else if(engine==='html5-qrcode'){ if(html5Instance){ await html5Instance.stop(); await html5Instance.clear(); html5Instance=null; } } }catch{} engine=''; $('#engineLbl').textContent='—'; $('#qrInfo').textContent='Escáner detenido.'; const reader=$('#reader'); if(reader) reader.style.display='none'; if(camVideo) camVideo.style.display='block'; }
+async function setTorch(on){ try{ if(!mediaStream) return; const track=mediaStream.getVideoTracks()[0]; await track.applyConstraints({ advanced:[{torch: !!on}] }); }catch{} }
+function beep(){ try{ const ctx=new (window.AudioContext||window.webkitAudioContext)(); const o=ctx.createOscillator(); const g=ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.type='sine'; o.frequency.value=880; g.gain.value=.05; o.start(); setTimeout(()=>{ o.stop(); ctx.close(); },120); }catch{} if('vibrate' in navigator) navigator.vibrate(60); }
+async function onDecoded(text){ beep(); $('#qrInfo').textContent='Código detectado: '+text; const digits=text.replace(/\D/g,''); const isBarcode = scanMode==='barcode' || (digits.length>=8); if(isBarcode){ const prod=await fetchByBarcode(digits || text); if(prod){ applyFood(prod); const vars=await fetchVariants(prod.brand||'', prod.name||''); renderVariants(vars, prod.code); $('#qrInfo').textContent='Producto: '+(prod.name||digits); } else { $('#qrInfo').textContent='Código leído, sin datos en OpenFoodFacts. Intentando con Gemini...';
+    const geminiProd = await searchNutrientsWithGemini(text); // Intenta buscar con Gemini si OFF falla
+    if (geminiProd) {
+        applyFood(geminiProd);
+        renderVariants([geminiProd], null); // Muestra el resultado de Gemini como una variante
+        $('#qrInfo').textContent='Producto (Gemini): '+(geminiProd.name||text);
+    } else {
+        $('#qrInfo').textContent='Código leído, sin datos en OpenFoodFacts ni Gemini.';
+    }
+ } } else { // Si no es un código de barras, busca por texto (ahora con respaldo Gemini)
+    const vars=await searchByText(text, 20);
+    renderVariants(vars, null);
+    if(vars[0]) applyFood(vars[0]);
+ } }
+
+// ===== Impacto de porción =====
+function currentPortionImpact(){ const cant=toNum($('#fCantidad')?.value||0); const uni=$('#fUnidad')?.value||'g'; const g=gramsFromUnit(cant,uni); const f=(g/100)||0; const per100={ kcal:toNum($('#nCal')?.value), pro:toNum($('#nPro')?.value), cho:toNum($('#nCho')?.value), gr:toNum($('#nGr')?.value), sugar:toNum($('#nSugar')?.value), fiber:toNum($('#nFiber')?.value), sodium:toNum($('#nSodium')?.value), sat:toNum($('#nSat')?.value) }; return { g, kcal:per100.kcal*f, pro:per100.pro*f, cho:per100.cho*f, gr:per100.gr*f, sugar:per100.sugar*f, fiber:per100.fiber*f, sodium:per100.sodium*f, sat:per100.sat*f }; }
+function fmt(x,unit){ return (unit==='mg')? Math.round(x)+' mg' : (Math.round(x*10)/10)+' g'; }
+function updateImpactPreview(){ if(!user) return; const box=document.getElementById('impactBox'); if(!box) return; const t=nutrientTargetsFromUser(user); const imp=currentPortionImpact(); if(!(imp.kcal>0)){ box.classList.add('hidden'); box.innerHTML=''; return; } const pct=(val,max)=> max>0? Math.round((val/max)*100):0; const msgs=[]; msgs.push(`Esta porción aporta <b>${Math.round(imp.kcal)} kcal</b>.`); msgs.push(`Proteína: <b>${fmt(imp.pro,'g')}</b> (${pct(imp.pro,t.pro)}% de tu objetivo)`); msgs.push(`Carbohidratos: <b>${fmt(imp.cho,'g')}</b> (${pct(imp.cho,t.cho)}%)`); msgs.push(`Grasas: <b>${fmt(imp.gr,'g')}</b> (${pct(imp.gr,t.gr)}%)`); msgs.push(`Azúcares: <b>${fmt(imp.sugar,'g')}</b> (${pct(imp.sugar,t.sugarMax)}% del máximo)`); msgs.push(`Fibra: <b>${fmt(imp.fiber,'g')}</b> (${pct(imp.fiber,t.fiberMin)}% del mínimo)`); msgs.push(`Sodio: <b>${Math.round(imp.sodium)} mg</b> (${pct(imp.sodium,t.sodiumMax)}% del objetivo)`); msgs.push(`Saturadas: <b>${fmt(imp.sat,'g')}</b> (${pct(imp.sat,t.satMax)}% del máximo)`); box.innerHTML=msgs.map(m=>`<div>• ${m}</div>`).join('') + `<div class="mt-1 text-xs text-gray-400">IA local: metas según tu objetivo (${t.note}).</div>`; box.classList.remove('hidden'); }
+function wirePortionForm(){ const btn=document.getElementById('btnLog'); if(!btn) return; btn.onclick=()=>{ try{ const nombre=document.getElementById('fNombre').value.trim(); if(document.getElementById('fMedida').value){ applyMedidaCasera(); } const cant=toNum(document.getElementById('fCantidad').value), uni=document.getElementById('fUnidad').value; const per100={ kcal:toNum(document.getElementById('nCal').value), pro:toNum(document.getElementById('nPro').value), cho:toNum(document.getElementById('nCho').value), gr:toNum(document.getElementById('nGr').value), sugar:toNum(document.getElementById('nSugar').value), fiber:toNum(document.getElementById('nFiber').value), sodium:toNum(document.getElementById('nSodium').value), sat:toNum(document.getElementById('nSat').value) }; if(!nombre || !per100.kcal) throw new Error('Completa nombre y kcal/100g (o usa IA/QR).'); const g=gramsFromUnit(cant,uni); const f=g/100; const item={ nombre, porcion:`${cant} ${uni}${document.getElementById('fMedida').value?' ('+document.getElementById('fMedida').options[document.getElementById('fMedida').selectedIndex].text+')':''}`, kcal:per100.kcal*f, pro:per100.pro*f, cho:per100.cho*f, gr:per100.gr*f, sugar:per100.sugar*f, fiber:per100.fiber*f, sodium:per100.sodium*f, sat:per100.sat*f }; const dKey=todayKey(); log[dKey]=log[dKey]||[]; log[dKey].push(item); localStorage.setItem('ni_log', JSON.stringify(log)); renderLog(dKey); refreshKpis(); updateImpactPreview(); }catch(err){ const b=$('#err'); b.classList.remove('hidden'); b.textContent='No se pudo agregar porción: '+err.message; } }; ['fCantidad','fUnidad','fMedida','densidad'].forEach(id=>{ const el=document.getElementById(id); if(el){ el.addEventListener('input', updateImpactPreview); el.addEventListener('change', updateImpactPreview); } }); }
+
+// ===== Semana / plan =====
+
+async function generatePlanWithGemini() {
+  if (!user) return;
+  const stats = weeklyStats();
+  const tgt = nutrientTargetsFromUser(user);
+
+  const prompt = `
+    Eres un nutricionista virtual.
+    Genera un plan semanal de alimentación para el usuario ${user.nombre || "sin nombre"},
+    considerando edad: ${user.edad}, peso: ${user.peso} kg, talla: ${user.talla} cm, sexo: ${user.sexo},
+    objetivo: ${user.obj} (${user.porc}%),
+    y los siguientes promedios de 7 días: ${JSON.stringify(stats.avg)}.
+    Devuelve SOLO un JSON con la siguiente estructura:
+    {
+      "Lunes": {"Desayuno": [...], "Almuerzo": [...], "Cena": [...], "Snacks": [...]},
+      "Martes": {...}, ... hasta "Domingo"
+    }
+  `;
+
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=AIzaSyA1VxI_OocxRuf9twOA8XkBQMGWob6zeDE`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    });
+
+    const data = await res.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    const plan = JSON.parse(text);
+
+    localStorage.setItem("ni_plan", JSON.stringify(plan));
+    renderGeminiPlan(plan);
+  } catch (e) {
+    console.error("Error Gemini:", e);
+    alert("No se pudo generar el plan con Gemini.");
+  }
+}
+
+function renderGeminiPlan(plan) {
+  const box = document.getElementById("planBox");
+  const summary = document.getElementById("planSummary");
+  summary.innerHTML = "<b>Plan generado por Gemini</b>";
+
+  let html = "";
+  for (const [day, meals] of Object.entries(plan)) {
+    html += `<div class="border border-[#1f2937] rounded-xl p-3 mb-2"><h4 class="font-semibold mb-1">${day}</h4>`;
+    for (const [meal, items] of Object.entries(meals)) {
+      html += `<p><b>${meal}:</b> ${items.join(", ")}</p>`;
+    }
+    html += `</div>`;
+  }
+  document.getElementById("planIdeas").innerHTML = html;
+  box.classList.remove("hidden");
+}
+
+// Conectar botones a Gemini
+document.addEventListener("DOMContentLoaded", () => {
+  const btnNow = document.getElementById("btnPlanNow");
+  const btnRegen = document.getElementById("btnRegen");
+  if (btnNow) btnNow.onclick = generatePlanWithGemini;
+  if (btnRegen) btnRegen.onclick = generatePlanWithGemini;
+});
+
+function getLastNDates(n=7){ const arr=[]; const d=new Date(); for(let i=0;i<n;i++){ const dd=new Date(d); dd.setDate(d.getDate()-i); arr.push(dd.toISOString().slice(0,10)); } return arr.reverse(); }
+function weeklyStats(){ const days=getLastNDates(7); const totals=days.map(k=>({k, ...dayTotals(k)})); const daysWithData=totals.filter(d=>(log[d.k]||[]).length>0).length; const avg=totals.reduce((a,b)=>({ kcal:a.kcal+b.kcal, pro:a.pro+b.pro, cho:a.cho+b.cho, gr:a.gr+b.gr, sugar:a.sugar+b.sugar, fiber:a.fiber+b.fiber, sodium:a.sodium+b.sodium, sat:a.sat+b.sat }), {kcal:0,pro:0,cho:0,gr:0,sugar:0,fiber:0,sodium:0,sat:0}); Object.keys(avg).forEach(k=>avg[k]/=7); return {days, totals, daysWithData, avg}; }
+function planIdeas(){ return { pro:['Pollo pechuga 150 g','Claras/huevos 4/2','Yogur griego 200 g','Atún en agua 1 lata','Tofu 200 g','Lentejas cocidas 200 g'], cho:['Avena 50 g','Arroz cocido 150 g','Papa asada 200 g','Banana 1 un','Tortilla/arepa 1 un','Pan integral 2 reb'], gr:['Aceite oliva 1 cda','Palta/aguacate 1/2','Nueces 30 g','Mantequilla de maní 1 cda','Semillas chía/linaza 1 cda'], verdes:['Ensalada grande','Brócoli/zanahoria 200 g','Fruta extra 1 un'] }; }
+function pctDiff(avg, target){ if(target===0) return 0; return Math.round((avg-target)/target*100); }
+function buildFixes(avg,tgt){ const fixes=[]; const calDiff=pctDiff(avg.kcal,tgt.kcal); const proDiff=pctDiff(avg.pro,tgt.pro); const choDiff=pctDiff(avg.cho,tgt.cho); const grDiff=pctDiff(avg.gr,tgt.gr); if(Math.abs(calDiff)>10){ fixes.push((calDiff<0? 'Sube':'Baja')+` ~${Math.abs(calDiff)}% tus kcal diarias.`); } if(proDiff<-10) fixes.push('Aumenta proteína (+20–40 g/día).'); if(proDiff>15) fixes.push('Reduce proteína (-15–30 g/día).'); if(choDiff<-15) fixes.push('Aumenta carbohidratos (+50–100 g/día).'); if(choDiff>20) fixes.push('Reduce carbohidratos (-40–80 g/día).'); if(grDiff<-20) fixes.push('Aumenta grasas saludables (+20–30 g/día).'); if(grDiff>20) fixes.push('Reduce grasas (-20–30 g/día).'); if(avg.sodium>tgt.sodiumMax*1.1) fixes.push('Modera el sodio.'); if(avg.sat>tgt.satMax*1.1) fixes.push('Reduce grasas saturadas.'); if(avg.fiber<tgt.fiberMin*0.9) fixes.push('Aumenta la fibra (+10 g/día).'); if(fixes.length===0) fixes.push('¡Vas muy bien! Mantén el patrón actual.'); return fixes; }
+function renderPlan(stats, tgt){ const fixes=buildFixes(stats.avg, tgt); const ideas=planIdeas(); const part=[0.3,0.4,0.3]; const perMeal=part.map(p=>({ kcal:Math.round(tgt.kcal*p), pro:Math.round(tgt.pro*p), cho:Math.round(tgt.cho*p), gr:Math.round(tgt.gr*p) })); document.getElementById('planTargets').innerHTML=`kcal: <b>${tgt.kcal}</b><br>Proteína: <b>${tgt.pro} g</b><br>Carbohidratos: <b>${tgt.cho} g</b><br>Grasas: <b>${tgt.gr} g</b><br>Azúcares máx: <b>${tgt.sugarMax} g</b><br>Fibra mín: <b>${tgt.fiberMin} g</b><br>Sodio obj: <b>${tgt.sodiumMax} mg</b><br>Sat. máx: <b>${tgt.satMax} g</b>`; document.getElementById('planFixes').innerHTML=fixes.map(x=>`<li>${x}</li>`).join(''); document.getElementById('planIdeas').innerHTML=['<b>+Proteína</b>: '+ideas.pro.slice(0,3).join(', '),'<b>+Carbos</b>: '+ideas.cho.slice(0,3).join(', '),'<b>+Grasas</b>: '+ideas.gr.slice(0,3).join(', '),'<b>+Verdes</b>: '+ideas.verdes.slice(0,2).join(', ')].map(x=>`<li>${x}</li>`).join(''); document.getElementById('planSummary').innerHTML=`Promedios 7d — kcal: <b>${Math.round(stats.avg.kcal)}</b>, Prot: <b>${Math.round(stats.avg.pro)} g</b>, Carb: <b>${Math.round(stats.avg.cho)} g</b>, Gras: <b>${Math.round(stats.avg.gr)} g</b>.`; savedPlan={ at:new Date().toISOString(), targets:tgt, fixes, perMeal }; localStorage.setItem('ni_plan', JSON.stringify(savedPlan)); document.getElementById('planBox').classList.remove('hidden'); }
+function refreshObservation(){ const stats=weeklyStats(); document.getElementById('obsDias').textContent=stats.daysWithData; const pct=Math.min(100, Math.round((stats.daysWithData/7)*100)); document.getElementById('obsProg').style.width=pct+'%'; document.getElementById('obsMsg').textContent=stats.daysWithData>=7 ? 'Listo para generar plan.' : 'Objetivo: al menos 7 días con comidas registradas.'; if(stats.daysWithData>=7){ const tgt=nutrientTargetsFromUser(user); renderPlan(stats, tgt); } }
+function regenPlan(){ const stats=weeklyStats(); const tgt=nutrientTargetsFromUser(user); renderPlan(stats, tgt); }
+
+// ===== Google Identity Services (dual: join + login) =====
+const GOOGLE_CLIENT_ID="398296504875-9oo292qffmfsug8r3utkcdsluhvq5922.apps.googleusercontent.com";
+function decodeJwtResponse(token){ const base64Url = token.split('.')[1]; const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/'); const jsonPayload = decodeURIComponent(atob(base64).split('').map(c=>'%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join('')); return JSON.parse(jsonPayload); }
+
+function showWelcomePreview(name, email, picture){
+  if(!name && !email && !picture) return;
+  const box = document.getElementById('previewBox');
+  const img = document.getElementById('welcomePhoto');
+  const nm = document.getElementById('welcomeName');
+  const em = document.getElementById('welcomeEmail');
+  if(picture){ img.src = picture; }
+  if(name){ nm.textContent = name; }
+  if(email){ em.textContent = email; }
+  box.classList.remove('hidden');
+}
+
+function enterAppWith(profile, rec){
+  user = profile;
+  localStorage.setItem("ni_user", JSON.stringify(user));
+  if(rec){ updateHeaderUser(rec); }
+
+  // Mostrar elementos de la sesión abierta
+  $('#iaStatus').classList.remove('hidden');
+  $('#userBadges').classList.remove('hidden');
+  $('#avatarMini').classList.remove('hidden');
+  $('#btnLogout').classList.remove('hidden');
+  $('#app').classList.remove('hidden');
+  $('.tabbar').classList.remove('hidden');
+
+  go("app");
+  renderTargets();
+  refreshKpis();
+  renderLog(todayKey());
+  refreshObservation();
+  wirePortionForm();
+  initIA().catch(()=> setIaStatus('Modo básico (IA no disp.)', false, true));
+}
+
+// Nueva función para salir de la aplicación y ocultar elementos de sesión
+function exitApp(){
+  localStorage.removeItem('ni_user');
+  localStorage.removeItem('ni_active_email');
+  user = null;
+  activeEmail = null;
+  log = {}; // Limpiar el log local al cerrar sesión
+  localStorage.removeItem('ni_log');
+  savedPlan = null; // Limpiar el plan local al cerrar sesión
+  localStorage.removeItem('ni_plan');
+
+  // Ocultar elementos de la sesión abierta
+  $('#iaStatus').classList.add('hidden');
+  $('#userBadges').classList.add('hidden');
+  $('#avatarMini').classList.add('hidden');
+  $('#btnLogout').classList.add('hidden');
+  $('#app').classList.add('hidden');
+  $('.tabbar').classList.add('hidden');
+
+  go('welcome'); // Redirigir a la vista de bienvenida
+}
+
+
+function handleGoogleCredential(resp){
+  try{
+    const info=decodeJwtResponse(resp.credential);
+    if(!info||!info.email) throw new Error('No email');
+    activeEmail=info.email;
+    localStorage.setItem('ni_active_email', activeEmail);
+
+    // Registrar/actualizar datos visibles de Google
+    const db=loadUsers();
+    db[activeEmail]=db[activeEmail]||{ pass:null, profile:null, createdAt:new Date().toISOString() };
+    db[activeEmail].name = info.name || info.given_name || db[activeEmail].name || null;
+    db[activeEmail].picture = info.picture || db[activeEmail].picture || null;
+    saveUsers(db);
+
+    // Mostrar preview con foto/nombre/email en la bienvenida
+    showWelcomePreview(db[activeEmail].name, activeEmail, db[activeEmail].picture);
+
+    // Si ya tiene perfil → entrar directo, sino → onboarding
+    if(db[activeEmail].profile){
+      enterAppWith(db[activeEmail].profile, db[activeEmail]);
+    }else{
+      go('onboarding');
+      const nm = db[activeEmail].name || '';
+      if(nm && !$('#uNombre').value) $('#uNombre').value=nm;
+    }
+  }catch(e){
+    const b=$('#err'); b.classList.remove('hidden'); b.textContent='Error con Google: '+(e.message||e);
+  }
+}
+
+function mountGoogle(){
+  if(!(window.google && google.accounts && google.accounts.id)) return;
+  google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleGoogleCredential, ux_mode:'popup', auto_select:false });
+  google.accounts.id.renderButton(document.getElementById('googleBtn'),{theme:'outline',size:'large',text:'continue_with',shape:'pill',width:380});
+  google.accounts.id.renderButton(document.getElementById('googleBtnLogin'),{theme:'outline',size:'large',text:'signin_with',shape:'pill',width:380});
+}
+
+// ===== Router de vistas =====
+function hideAll(){ ['welcome','join','registerEmail','loginEmail','onboarding','app'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('hidden'); }); }
+function go(view){ hideAll(); const el=document.getElementById(view); if(el) el.classList.remove('hidden'); }
+
+// ===== Eventos UI =====
+$('#btnComenzar').onclick=()=> go('join');
+$('#btnLoginAtajo').onclick=()=> go('loginEmail');
+$('#goLoginFromJoin').onclick=()=> go('loginEmail');
+$('#btnRegEmail').onclick=()=> go('registerEmail');
+$('#linkToLogin1').onclick=()=> go('loginEmail');
+$('#linkToReg1').onclick=()=> go('registerEmail');
+
+// Registro email
+$('#frmRegEmail').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  try{
+    const email=$('#regEmail').value.trim().toLowerCase();
+    const p1=$('#regPass').value, p2=$('#regPass2').value;
+    if(!email||!p1||p1.length<6) throw new Error('Completa email y contraseña (mín. 6)');
+    if(p1!==p2) throw new Error('Las contraseñas no coinciden');
+    await registerWithEmail(email,p1);
+    $('#err').classList.add('hidden');
+    go('onboarding');
+  }catch(err){
+    const b=$('#err'); b.classList.remove('hidden'); b.textContent=err.message;
+  }
+});
+
+// Login email
+$('#frmLoginEmail').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  try{
+    const email=$('#logEmail').value.trim().toLowerCase();
+    const pass=$('#logPass').value;
+    await loginWithEmail(email, pass);
+    $('#err').classList.add('hidden');
+  }catch(err){
+    const b=$('#err'); b.classList.remove('hidden'); b.textContent=err.message;
+  }
+});
+
+// Guardar perfil
+$('#frmUser').addEventListener('submit', (e)=>{
+  e.preventDefault();
+  try{
+    const nombre=$('#uNombre').value.trim(), edad=toNum($('#uEdad').value), sexo=$('#uSexo').value, peso=toNum($('#uPeso').value), talla=toNum($('#uTalla').value), actividad=$('#uActividad').value, obj=$('#uObjetivo').value, porc=$('#uPorc').value;
+    if(!nombre||!edad||!sexo||!peso||!talla||!actividad||!obj||porc===''){ throw new Error('Completa todos los campos'); }
+    user={ nombre, edad, sexo, peso, talla, actividad, obj, porc };
+    persistProfileForActive(); // guarda si ya existía user de antes
+    // Si no había registro ni_users para este email, créalo/actualízalo ahora
+    const db=loadUsers(); db[activeEmail]=db[activeEmail]||{}; db[activeEmail].profile=user; saveUsers(db);
+    localStorage.setItem('ni_user', JSON.stringify(user));
+    const rec=db[activeEmail];
+    enterAppWith(user, rec); // redirección directa a la app
+  }catch(err){
+    const b=$('#err'); b.classList.remove('hidden'); b.textContent='No se pudo entrar: '+err.message;
+  }
+});
+
+// Borrar día y otros
+$('#btnBorrarDia').onclick=()=>{ delete log[todayKey()]; localStorage.setItem('ni_log', JSON.stringify(log)); renderLog(todayKey()); refreshKpis(); updateImpactPreview(); };
+$('#tabEscaner').onclick=async()=>{ openSheet(); try{ await listCameras(); await startScanner(); }catch(e){ console.error(e); } };
+$('#tabBuscar').onclick=()=>{ const cards=document.querySelectorAll('.card'); window.scrollTo({top: cards[2].offsetTop - 60, behavior:'smooth'}); };
+$('#tabPlan').onclick=()=> window.scrollTo({top: 0, behavior:'smooth'});
+$('#tabProgreso').onclick=()=>{ const cards=document.querySelectorAll('.card'); window.scrollTo({top: cards[0].offsetTop - 60, behavior:'smooth'}); };
+$('#btnCamToggle').onclick=async()=>{ openSheet(); try{ await listCameras(); await startScanner(); }catch(e){ console.error(e); } };
+$('#btnCloseSheet').onclick=()=> closeSheet();
+$('#btnStart').onclick=()=> startScanner();
+$('#btnStop').onclick=()=> stopScanner();
+$('#btnRefreshCams').onclick=()=> listCameras();
+$('#torchToggle').addEventListener('change',(e)=> setTorch(e.target.checked));
+$('#modeToggle').addEventListener('click',(e)=>{ if(e.target.tagName!=='BUTTON') return; document.querySelectorAll('#modeToggle button').forEach(b=>b.classList.remove('active')); e.target.classList.add('active'); scanMode=e.target.dataset.mode; if(engine==='barcode-detector' && barcodeDetector){ stopScanner(); startScanner(); } });
+$('#btnLogout').onclick=()=>{ exitApp(); }; // Llamada a la nueva función exitApp()
+
+// MODIFICACIÓN CLAVE: Evento de búsqueda para usar la nueva searchByText
+$('#btnBuscar').onclick = async () => {
+  const query = $('#txtBuscar').value.trim();
+  if (query) {
+    setIaStatus('Buscando...', false, false);
+    const results = await searchByText(query);
+    if (results.length > 0) {
+      applyFood(results[0]); // Aplica el primer resultado al formulario
+      renderVariants(results, null); // Muestra las variantes (si Gemini devuelve solo 1, será solo 1)
+      setIaStatus('IA lista ✅', true);
+    } else {
+      $('#aiRes').textContent = 'No se encontraron resultados para "' + query + '".';
+      renderVariants([], null);
+      setIaStatus('IA: sin resultados.', false, true);
+    }
+  } else {
+    $('#aiRes').textContent = 'Por favor, introduce un alimento para buscar.';
+  }
+};
+
+
+// ===== Init =====
+window.addEventListener('DOMContentLoaded', ()=>{
+  // Render Google buttons cuando cargue la librería
+  let t=setInterval(()=>{ if(window.google && google.accounts && google.accounts.id){ clearInterval(t); mountGoogle(); } },200);
+
+  // Estado inicial
+  try{ user=JSON.parse(localStorage.getItem('ni_user')||'null'); }catch{ user=null; }
+  activeEmail=localStorage.getItem('ni_active_email')||null;
+
+  const db=loadUsers();
+
+  // Ocultar todos los elementos de la sesión por defecto al cargar la página
+  $('#iaStatus').classList.add('hidden');
+  $('#userBadges').classList.add('hidden');
+  $('#avatarMini').classList.add('hidden');
+  $('#btnLogout').classList.add('hidden');
+  $('#app').classList.add('hidden');
+  $('.tabbar').classList.add('hidden');
+
+
+  // Si ya hay email activo y perfil -> entrar directo
+  if(activeEmail && db[activeEmail] && db[activeEmail].profile){
+    enterAppWith(db[activeEmail].profile, db[activeEmail]);
+  } else if(user){
+    // Compatibilidad si quedó espejo (aunque con la nueva lógica, esto debería ser menos necesario)
+    enterAppWith(user, activeEmail ? db[activeEmail] : null);
+  } else {
+    go('welcome'); // Mostrar la vista de bienvenida
+  }
+
+  if(!window.isSecureContext){
+    const el=$('#diag'); el.innerHTML='⚠️ Sirve este archivo con https o localhost para usar la cámara y Google.'; el.classList.remove('hidden');
+  }
+});
+</script>
+</div>
+</body>
+
+<script>
+// Estas funciones showAppContent/hideAppContent no se usan en el código principal,
+// pero las mantengo por si tienes un uso futuro para ellas.
+function showAppContent(user) {
+    document.getElementById('app').style.display = 'block'; // Cambiado de 'appContent' a 'app'
+}
+function hideAppContent() {
+    document.getElementById('app').style.display = 'none'; // Cambiado de 'appContent' a 'app'
+}
+</script>
+
+</html>
+
